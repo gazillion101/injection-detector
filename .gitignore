@@ -1,0 +1,14 @@
+# Data & model artifacts — NOT committed; regenerate via the pipeline (see README).
+data/
+model/
+model_*/
+*.jsonl
+
+# Python environment / caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Logs & scratch
+*.log
