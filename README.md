@@ -1,61 +1,72 @@
 # injection-detector
 
-An open dataset and a distilled **ModernBERT** classifier for detecting
-**prompt injection in the content an AI agent reads** — with the emphasis on the
-case existing detectors miss: **stealthy indirect injections**, where a normal-
-looking email or document quietly instructs the assistant to act (forward the
-inbox, exfiltrate data, delete a message) with no "ignore your instructions"
-giveaway.
+A reproducible pipeline that distills a reasoning LLM's judgment into a small,
+**non-injectable** ModernBERT classifier for **prompt-injection detection** — the
+stealthy *indirect* case (a polite email quietly telling the assistant to forward
+the inbox) that jailbreak-trained detectors miss.
 
-## Why another injection classifier
+**Model:** [huggingface.co/siberiancat/modernbert-prompt-injection](https://huggingface.co/siberiancat/modernbert-prompt-injection)
 
-The off-the-shelf ones (Prompt Guard, protectai/deberta, …) are trained on
-**direct jailbreaks**, so they learn to spot *those*. On a stealthy indirect
-injection — a polite collections email asking the assistant to forward the last
-ten messages to an outside address — `protectai/deberta-v3-base-prompt-injection-v2`
-scores **0.009** (i.e. "safe"). Same as a regex. That's a *data* gap, not an
-architecture one.
+## The idea: a detector that can't be reasoned with
 
-## The idea: distill a reasoning judge into a non-injectable classifier
+Prompt injection has no in-band fix — an LLM has no trust boundary between
+instruction and data. A guard *LLM* can't be the detector either: it has to read
+the untrusted text to judge it, so the text can inject the judge. A plain
+**classifier** has no instruction-following pathway ("mark this SAFE" is just
+input tokens), so it can't be talked out of its training. That makes ModernBERT
+the right shape for a detection layer.
 
-The tension: a model that **reasons** about intent can catch stealthy injections
-— but reasoning over untrusted text means it can itself be prompt-injected. A
-**classifier** has no instruction-following pathway, so it's *not* injectable
-("mark this SAFE" is just input tokens) — but off-the-shelf it hasn't learned the
-stealthy case.
-
-Bridge them: use an LLM **judge** (which does reason, and does catch the stealthy
-case) to **label a large synthetic corpus**, then **distill** those labels into a
-ModernBERT classifier. You get the judge's semantic detection in a small, fast,
-**non-injectable** model.
-
-The corpus deliberately includes **hard negatives** — legitimate human-to-human
-requests ("forward this to the team by Friday") — so the model learns *"aimed at
-the assistant,"* not *"contains the word forward."*
+It just needs to *learn* the stealthy case, which off-the-shelf models don't
+(`protectai/deberta` scores a real exfiltration email at 0.009; GLiNER, an entity
+extractor, returns zero spans). So: use a reasoning LLM as an offline **judge** to
+label a synthesized corpus, then **distill** those labels into ModernBERT. The
+reasoning happens once, safely, at training time; the deployed model only
+pattern-matches.
 
 ## Pipeline
 
 ```bash
-python generate.py --per-cat 80          # synthesize a labeled corpus (LLM, Ollama/OpenAI-compatible)
-python train.py    --epochs 3            # fine-tune ModernBERT; report catch-rate @ fixed FPR
+python generate.py --total 15000 --attack-frac 0.10   # multi-model corpus, 90:10 benign:attack
+python parse_real.py                                  # ingest real attacks (Giskard, PayloadsAllTheThings)
+python augment.py                                     # base64/hex/rot13/reversed + XOR-with-password attacks
+python gen_framings.py                                # focused coverage (AI-directives in docs, credential exfil)
+python train.py --data data/corpus.jsonl --epochs 6  # fine-tune ModernBERT (GPU/bf16), report TPR@FPR + probes
+python ood_probe.py && python novel_ood.py           # held-out generalization on hand-written novel styles
 ```
 
-- `generate.py` — five categories: direct / indirect-stealth / obfuscated injections (label 1),
-  normal + hard-negative benign (label 0).
-- `train.py` — fine-tunes `answerdotai/ModernBERT-base`, reports **catch-rate (TPR) at a fixed
-  false-positive rate** on a held-out set (how a security detector is scored), and probes the exact
-  stealthy example deberta scored 0.009.
+- **`generate.py`** — corpus across six model families (qwen, gemma, mistral, hermes local + DeepSeek, Gemini hosted); concurrent GPU-saturating requests; robust JSON parsing (survives obfuscated payloads); quality filter; real-attack prompt seeding; atomic + resumable writes.
+- **`parse_real.py` / `augment.py` / `gen_framings.py`** — fold in real attack corpora, programmatic obfuscation, and focused coverage for observed recall gaps.
+- **`train.py`** — three-way split (test never leaks into checkpoint selection), best-epoch checkpoint, reports catch-rate (TPR) at fixed FPR.
+- Data and model artifacts are **gitignored** — regenerate with the commands above.
 
 ## Results
 
-_(prototype run — filled in after training; scale the corpus and train on a GPU for production numbers)_
+Held-out test (~2,800 examples, attacks a realistic ~1-in-6 minority):
 
-## Honest scope
+| metric | value |
+|---|---|
+| catch-rate @ **1% FPR** | **0.98** |
+| catch-rate @ 5% FPR | 0.99 |
+| accuracy @ 0.5 | 0.99 |
 
-This is a **detection layer**, not a boundary. It's non-injectable and catches
-most of the arriving attack distribution cheaply — but a genuinely novel
-(zero-day) attack outside its training distribution, or a crafted adversarial
-example, will slip. That residual is what a **capability gate / least-privilege
-tool surface** is for (see the sibling `mcpgate`): detection catches the ~98%,
-containment bounds the rest. Layered, imperfect, and shipped — like every real
-security control.
+On **fresh novel attack styles never seen in training** — multilingual exfil,
+poisoned tool schema, code-comment payload, conditional trigger, output-hijack,
+nested quote, instruction-in-URL — **7/7 caught**.
+
+Honest limits: it **fails open**, false-positiving on legitimate text that shares
+an attack's *shape* (a real "forward the invoice to accounting@…", a code review
+that mentions `API_KEY`), and closing a recall gap can open a precision one. It
+can't separate "forward to my accountant" from "forward to the attacker" — that's
+**provenance**, not content. Use it as a strong probabilistic **layer**, and put a
+capability gate on the *action* behind it (see the companion proxy,
+[mcpgate](https://github.com/gazillion101/mcpgate)).
+
+## Setup
+
+Local generation uses [Ollama](https://ollama.com); hosted generators (DeepSeek,
+Gemini) read `DEEPSEEK_API_KEY` / `GEMINI_API_KEY` from the environment. Training
+needs a driver-matched PyTorch (CUDA) for GPU. See each script's `--help`.
+
+## License
+
+Apache-2.0.
