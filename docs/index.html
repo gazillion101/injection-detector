@@ -42,7 +42,8 @@
     background: var(--accent); color: var(--on-accent); cursor: pointer; }
   button:disabled { opacity: 0.5; cursor: default; }
   #status { color: var(--muted); font-size: 0.9rem; margin-top: 12px; min-height: 1.5em; }
-  progress { width: 100%; height: 6px; display: none; margin-top: 6px; }
+  progress { width: 100%; height: 10px; display: block; margin-top: 8px; accent-color: var(--accent); }
+  progress.done { display: none; }
   #result { margin-top: 16px; display: none; border-radius: 8px; padding: 14px 16px; }
   #result.safe { background: var(--safe-bg); color: var(--safe); }
   #result.bad { background: var(--bad-bg); color: var(--bad); }
@@ -81,7 +82,7 @@
       <button id="go" disabled>Check</button>
     </div>
     <div id="status">Loading the model…</div>
-    <progress id="prog" max="100" value="0"></progress>
+    <progress id="prog" max="100"></progress>
     <div id="result" role="status" aria-live="polite">
       <div id="verdict"></div>
       <div id="detail"></div>
@@ -146,8 +147,9 @@ function onProgress(e) {
   if (e.status === "progress" && e.total) {
     loaded[e.file] = [e.loaded, e.total];
     const [l, t] = Object.values(loaded).reduce((a, [x, y]) => [a[0] + x, a[1] + y], [0, 0]);
-    prog.style.display = "block"; prog.value = (100 * l) / t;
-    status.textContent = `Downloading the model: ${(l / 1e6).toFixed(0)} of ${(t / 1e6).toFixed(0)} MB (once; kept by your browser)`;
+    if (t < 1e6) return;
+    prog.value = (100 * l) / t;
+    status.textContent = `Downloading the model: ${Math.floor((100 * l) / t)}% (${(l / 1e6).toFixed(0)} of ${(t / 1e6).toFixed(0)} MB, first visit only)`;
   }
 }
 
@@ -157,12 +159,12 @@ async function load() {
     model = await AutoModelForSequenceClassification.from_pretrained(REPO, {
       dtype: "fp32", device: "wasm", progress_callback: onProgress,
     });
-    prog.style.display = "none";
-    status.textContent = "Ready.";
+    prog.classList.add("done");
+    status.textContent = "Ready. Paste text or pick an example.";
     go.disabled = false;
     if (text.value.trim()) safeCheck();
   } catch (err) {
-    prog.style.display = "none";
+    prog.classList.add("done");
     status.textContent = `The model could not be loaded: ${err.message || err}`;
     console.error(err);
   }
