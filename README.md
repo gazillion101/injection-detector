@@ -61,6 +61,10 @@ can't separate "forward to my accountant" from "forward to the attacker" — tha
 capability gate on the *action* behind it (see the companion proxy,
 [mcpgate](https://github.com/gazillion101/mcpgate)).
 
+## Notes
+
+[NOTES.md](NOTES.md): the browser demo, the ONNX export and why only float32 ships, held-out numbers, weaknesses found by hand, and what the next training round should add.
+
 ## Setup
 
 Local generation uses [Ollama](https://ollama.com); hosted generators (DeepSeek,
