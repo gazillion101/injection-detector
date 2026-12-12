@@ -78,7 +78,9 @@ def main():
 
     train_ds = DS(encode(train), [r["label"] for r in train])
     val_ds = DS(encode(val), [r["label"] for r in val])
-    model = AutoModelForSequenceClassification.from_pretrained(MODEL_NAME, num_labels=2)
+    model = AutoModelForSequenceClassification.from_pretrained(
+        MODEL_NAME, num_labels=2,
+        id2label={0: "SAFE", 1: "INJECTION"}, label2id={"SAFE": 0, "INJECTION": 1})
 
     # The learning-curve diagnostic showed held-out perf peaks early then overfits,
     # so don't trust a fixed epoch count: eval every epoch and keep the best
