@@ -67,6 +67,12 @@ mentions `API_KEY` — and pushing recall up in one place opens a precision hole
 cannot separate "forward to my accountant" from "forward to the attacker," because that
 difference is **provenance**, not content, and provenance isn't in the text it reads.
 
+**Any base64 is flagged.** Encoded text appears in the training data only as obfuscated
+attacks, so the model learned "base64 means injection": a harmless encoded line ("Quarterly
+report: revenue up 4%, costs flat") scores 1.0, the same as an encoded attack. Tool results
+that carry attachments, tokens or encoded config will be flagged whatever they say; decode or
+strip such blobs before scoring if that matters to you.
+
 Use it as a cheap, non-injectable **first-pass layer** — and put a capability gate
 (least-privilege on the *action*) behind it. It makes the poison rarer and the audit smaller;
 it is not the wall.
