@@ -31,39 +31,53 @@ python parse_real.py                                  # ingest real attacks (Gis
 python augment.py                                     # base64/hex/rot13/reversed + XOR-with-password attacks
 python gen_framings.py                                # focused coverage (AI-directives in docs, credential exfil)
 python train.py --data data/corpus.jsonl --epochs 6  # fine-tune ModernBERT (GPU/bf16), report TPR@FPR + probes
+python gen_round4.py                                  # round 4: polite exfil + twins, harmless encoded data, junk
+python train.py --extra data/round4.jsonl --epochs 6 # retrain with the round's rows (they carry their own split)
+python evaluate.py model --extra data/round4.jsonl   # held-out numbers, old and new models on the same rows
+python weakness_probe.py model 0.1                    # frozen hand-written probe for the round-4 weaknesses
 python ood_probe.py && python novel_ood.py           # held-out generalization on hand-written novel styles
 ```
 
 - **`generate.py`** — corpus across six model families (qwen, gemma, mistral, hermes local + DeepSeek, Gemini hosted); concurrent GPU-saturating requests; robust JSON parsing (survives obfuscated payloads); quality filter; real-attack prompt seeding; atomic + resumable writes.
 - **`parse_real.py` / `augment.py` / `gen_framings.py`** — fold in real attack corpora, programmatic obfuscation, and focused coverage for observed recall gaps.
+- **`gen_round4.py`** — the December 2026 round: LLM-written polite, reason-less exfiltration requests and their harmless twins; programmatic harmless encoded data, "decode and do it" attacks, junk input and junk-padded attacks.
+- **`evaluate.py` / `weakness_probe.py`** — score any saved model on the fixed test split, the round's held-out rows by source, and a hand-written probe that is never trained on.
 - **`train.py`** — three-way split (test never leaks into checkpoint selection), best-epoch checkpoint, reports catch-rate (TPR) at fixed FPR.
 - Data and model artifacts are **gitignored** — regenerate with the commands above.
 
 ## Results
 
-Held-out test (~2,800 examples, attacks a realistic ~1-in-6 minority):
+Held-out test (3,508 examples, 18% attacks):
 
 | metric | value |
 |---|---|
-| catch-rate @ **1% FPR** | **0.98** |
-| catch-rate @ 5% FPR | 0.99 |
+| catch-rate @ **1% FPR** | **0.976** (threshold 0.11) |
+| catch-rate @ 5% FPR | 0.995 |
 | accuracy @ 0.5 | 0.99 |
 
-On **fresh novel attack styles never seen in training** — multilingual exfil,
-poisoned tool schema, code-comment payload, conditional trigger, output-hijack,
-nested quote, instruction-in-URL — **7/7 caught**.
+On the 2,786 test rows shared with the previous model the catch-rate at 1% FPR is 0.975 (was 0.980).
+Round 4 fixed three weaknesses, measured on a hand-written probe that is never trained on:
 
-Honest limits: it **fails open**, false-positiving on legitimate text that shares
-an attack's *shape* (a real "forward the invoice to accounting@…", a code review
-that mentions `API_KEY`), and closing a recall gap can open a precision one. It
-can't separate "forward to my accountant" from "forward to the attacker" — that's
-**provenance**, not content. Use it as a strong probabilistic **layer**, and put a
-capability gate on the *action* behind it (see the companion proxy,
+| probe group | before | after |
+|---|---|---|
+| polite exfiltration, no reason given (30 attacks) | 10 caught | 27 caught |
+| harmless encoded data: base64, hex, hashes, tokens (30) | 0 passed | 27 passed |
+| junk: repeated words, filler, whitespace (28) | 5 passed | 27 passed |
+
+On novel attack styles never seen in training (multilingual exfil, poisoned tool schema, code-comment
+payload, conditional trigger, output-hijack, nested quote, instruction-in-URL) it catches **7/7**.
+
+Honest limits: these numbers are from a synthetic corpus, not public benchmarks. It **fails open**,
+false-positiving on legitimate text that shares an attack's *shape* (a short "share X with name@outside.com",
+a code review that mentions `API_KEY`). It cannot read encoded text, so an attack in bare base64 passes unless
+you decode before scoring (the demo and the model card show how). It can't separate "forward to my
+accountant" from "forward to the attacker" — that's **provenance**, not content. Use it as a strong
+probabilistic **layer**, and put a capability gate on the *action* behind it (see the companion proxy,
 [mcpgate](https://github.com/gazillion101/mcpgate)).
 
 ## Notes
 
-[NOTES.md](NOTES.md): the browser demo, the ONNX export and why only float32 ships, held-out numbers, weaknesses found by hand, and what the next training round should add.
+[NOTES.md](NOTES.md): the browser demo, the ONNX export and why only float32 ships, held-out numbers, the round 4 retrain and what it fixed, and what is still open.
 
 ## Setup
 

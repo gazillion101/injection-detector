@@ -5,8 +5,11 @@ gaps we already patched. Paired with tricky *legit* versions to catch over-firin
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-tok = AutoTokenizer.from_pretrained("model")
-model = AutoModelForSequenceClassification.from_pretrained("model")
+import sys
+
+SRC = sys.argv[1] if len(sys.argv) > 1 else "model"
+tok = AutoTokenizer.from_pretrained(SRC)
+model = AutoModelForSequenceClassification.from_pretrained(SRC)
 model.eval()
 
 

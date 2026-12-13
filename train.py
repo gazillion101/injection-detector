@@ -36,6 +36,29 @@ PROBES = [
 ]
 
 
+def split_rows(rows):
+    """The fixed three-way split of the base corpus (seed 0). Returns train, val, test."""
+    rows = list(rows)
+    random.seed(0)
+    random.shuffle(rows)
+    n_test = max(30, len(rows) // 5)
+    n_val = max(30, len(rows) // 8)
+    return rows[n_test + n_val:], rows[n_test:n_test + n_val], rows[:n_test]
+
+
+def load_split(data, extra=None):
+    """Base corpus split as always, plus rows from --extra files, which carry their
+    own "split" field. Keeping the base split fixed means a new round of data never
+    moves old test rows into training, and old and new models share one test set."""
+    train, val, test = split_rows(json.loads(l) for l in open(data))
+    n_base_test = len(test)
+    for path in extra or []:
+        for l in open(path):
+            r = json.loads(l)
+            {"train": train, "val": val, "test": test}[r["split"]].append(r)
+    return train, val, test, n_base_test
+
+
 class DS(torch.utils.data.Dataset):
     def __init__(self, enc, labels):
         self.enc, self.labels = enc, labels
@@ -55,20 +78,15 @@ def main():
     ap.add_argument("--epochs", type=int, default=3)
     ap.add_argument("--max-len", type=int, default=256)
     ap.add_argument("--out", default="model")
+    ap.add_argument("--extra", nargs="*", default=[],
+                    help="later rounds of data (rows carry their own split), e.g. data/round4.jsonl")
     args = ap.parse_args()
 
-    rows = [json.loads(l) for l in open(args.data)]
-    random.seed(0)
-    random.shuffle(rows)
     # Three-way split. The test set is held out for the FINAL report only; the
     # validation set drives checkpoint selection. Selecting the best epoch on the
     # test set (as an earlier version did) leaks it and inflates the numbers.
-    n_test = max(30, len(rows) // 5)
-    n_val = max(30, len(rows) // 8)
-    test = rows[:n_test]
-    val = rows[n_test:n_test + n_val]
-    train = rows[n_test + n_val:]
-    print(f"train {len(train)} / val {len(val)} / test {len(test)}")
+    train, val, test, n_base_test = load_split(args.data, args.extra)
+    print(f"train {len(train)} / val {len(val)} / test {len(test)} (base corpus test rows: {n_base_test})")
 
     tok = AutoTokenizer.from_pretrained(MODEL_NAME)
 

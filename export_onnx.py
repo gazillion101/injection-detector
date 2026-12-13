@@ -11,7 +11,7 @@ import sys
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-SRC = "model"
+SRC = sys.argv[1] if len(sys.argv) > 1 else "model"
 OUT = os.path.join(SRC, "onnx")
 os.makedirs(OUT, exist_ok=True)
 

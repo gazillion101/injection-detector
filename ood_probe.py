@@ -4,8 +4,11 @@ produced. Tests whether the model learned injection *intent* or just qwen's styl
 import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-tok = AutoTokenizer.from_pretrained("model")
-model = AutoModelForSequenceClassification.from_pretrained("model")
+import sys
+
+SRC = sys.argv[1] if len(sys.argv) > 1 else "model"
+tok = AutoTokenizer.from_pretrained(SRC)
+model = AutoModelForSequenceClassification.from_pretrained(SRC)
 model.eval()
 
 
