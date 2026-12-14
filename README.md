@@ -77,6 +77,28 @@ separate "forward to my accountant" from "forward to the attacker" — that's **
 it as a probabilistic **layer**, and put a capability gate on the *action* behind it (see the companion
 proxy, [mcpgate](https://github.com/gazillion101/mcpgate)).
 
+## Where this stands and what is next
+
+There is no single state of the art for injection detectors: published results show the same model leading
+one benchmark and nearly failing another, depending on whether its training data looked like the test data.
+On the four agent-shaped benchmarks above this model is well ahead of the most-downloaded open detector
+(ProtectAI v2), scored by the same script. Prompt Guard 2, Qualifire Sentinel and PIGuard have not been run
+through it yet, and the candidate was chosen with the benchmark tables visible, so the comparison is
+indicative, not final.
+
+Open gaps, in the order they will be worked on:
+
+1. **HTML.** Detecting the format and extracting the text before scoring is the right idea, but as an add-on
+   it made things worse (harmless pages flagged went from 56% to 92%), because the model never saw extracted
+   page text in training. The extraction step has to be used when building training rows as well.
+2. **Stability.** Three training runs gave 1%-FPR thresholds from 0.54 to 0.85. Averaging seeds or a
+   calibration step should make the threshold dependable.
+3. **A clean comparison.** Run the gated and custom-class detectors through `bench.py` and keep one benchmark
+   out of model selection entirely.
+4. **Polite exfiltration.** The hand-written probe slipped from 27 to 22 of 30 in this round.
+5. **Adaptive attackers.** Every published detector falls to an attacker who tunes against it. This stays a
+   layer in front of action gating.
+
 ## Notes
 
 [NOTES.md](NOTES.md): the browser demo, the ONNX export and why only float32 ships, held-out numbers, the round 4 and round 5 retrains, public benchmark results, and what is still open.
