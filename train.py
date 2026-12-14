@@ -78,6 +78,7 @@ def main():
     ap.add_argument("--epochs", type=int, default=3)
     ap.add_argument("--max-len", type=int, default=256)
     ap.add_argument("--out", default="model")
+    ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--extra", nargs="*", default=[],
                     help="later rounds of data (rows carry their own split), e.g. data/round4.jsonl")
     args = ap.parse_args()
@@ -109,7 +110,7 @@ def main():
         output_dir=args.out, num_train_epochs=args.epochs,
         per_device_train_batch_size=32 if gpu else 16,
         per_device_eval_batch_size=64 if gpu else 32,
-        learning_rate=2e-5, logging_steps=20,
+        learning_rate=2e-5, logging_steps=20, seed=args.seed,
         eval_strategy="epoch", save_strategy="epoch", save_total_limit=1,
         load_best_model_at_end=True, metric_for_best_model="eval_loss", greater_is_better=False,
         report_to=[], use_cpu=not gpu, bf16=gpu,

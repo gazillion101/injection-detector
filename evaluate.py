@@ -27,7 +27,7 @@ def main():
     ap.add_argument("--dump", help="write per-row scores of the combined test set to this JSONL")
     args = ap.parse_args()
 
-    _, _, test, n_base = load_split(args.data, args.extra)
+    _, val, test, n_base = load_split(args.data, args.extra)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     tok = AutoTokenizer.from_pretrained(args.model)
     model = AutoModelForSequenceClassification.from_pretrained(args.model).eval().to(dev)
@@ -55,6 +55,8 @@ def main():
         print(line)
 
     print(f"model: {args.model}")
+    pv = prob([r["text"] for r in val if r["label"] == 0])   # threshold choice belongs to validation rows
+    print("validation thresholds:", ", ".join(f"{f:.1%} FPR -> {np.quantile(pv, 1 - f):.3f}" for f in (0.005, 0.01, 0.02)))
     report("base test", np.arange(len(test)) < n_base)
     if len(test) > n_base:
         report("combined", np.ones(len(test), bool))

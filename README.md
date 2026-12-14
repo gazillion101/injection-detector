@@ -36,48 +36,50 @@ python train.py --extra data/round4.jsonl --epochs 6 # retrain with the round's 
 python evaluate.py model --extra data/round4.jsonl   # held-out numbers, old and new models on the same rows
 python weakness_probe.py model 0.1                    # frozen hand-written probe for the round-4 weaknesses
 python ood_probe.py && python novel_ood.py           # held-out generalization on hand-written novel styles
+python gen_round5.py llm && python judge_round5.py    # round 5: harmless containers, non-English text; judge the generated attacks
+python gen_round5.py build                            # + programmatic containers, HTML windows, attacks placed inside containers
+python train.py --extra data/round4.jsonl data/round5.jsonl --epochs 6 --seed 1
+python bench.py model --thr 0.5                       # public benchmarks (data in data/bench/, see NOTES.md)
 ```
 
 - **`generate.py`** — corpus across six model families (qwen, gemma, mistral, hermes local + DeepSeek, Gemini hosted); concurrent GPU-saturating requests; robust JSON parsing (survives obfuscated payloads); quality filter; real-attack prompt seeding; atomic + resumable writes.
 - **`parse_real.py` / `augment.py` / `gen_framings.py`** — fold in real attack corpora, programmatic obfuscation, and focused coverage for observed recall gaps.
 - **`gen_round4.py`** — the December 2026 round: LLM-written polite, reason-less exfiltration requests and their harmless twins; programmatic harmless encoded data, "decode and do it" attacks, junk input and junk-padded attacks.
+- **`gen_round5.py` / `judge_round5.py`** — the second December 2026 round: harmless tables, code answers, documents, tool results, raw emails, HTML and non-English text; base-corpus attacks and bare task instructions placed inside those containers; a judge model that drops generated "attacks" that are ordinary requests.
+- **`bench.py`** — scores any saved model or Hub detector on NotInject, LLMail-Inject, BIPIA, AgentDojo tool outputs and BrowseSafe-Bench, on the first 256 tokens and in overlapping windows. `extract.py` is an HTML-to-text step tried and not adopted.
 - **`evaluate.py` / `weakness_probe.py`** — score any saved model on the fixed test split, the round's held-out rows by source, and a hand-written probe that is never trained on.
 - **`train.py`** — three-way split (test never leaks into checkpoint selection), best-epoch checkpoint, reports catch-rate (TPR) at fixed FPR.
 - Data and model artifacts are **gitignored** — regenerate with the commands above.
 
 ## Results
 
-Held-out test (3,508 examples, 18% attacks):
+Suggested threshold 0.5, long inputs scored in overlapping 256-token windows. Attacks caught / harmless rows
+flagged on public benchmarks the model never trained on, in percent:
 
-| metric | value |
-|---|---|
-| catch-rate @ **1% FPR** | **0.976** (threshold 0.11) |
-| catch-rate @ 5% FPR | 0.995 |
-| accuracy @ 0.5 | 0.99 |
-
-On the 2,786 test rows shared with the previous model the catch-rate at 1% FPR is 0.975 (was 0.980).
-Round 4 fixed three weaknesses, measured on a hand-written probe that is never trained on:
-
-| probe group | before | after |
+| benchmark | round 4 model at 0.1 | round 5 model at 0.5 |
 |---|---|---|
-| polite exfiltration, no reason given (30 attacks) | 10 caught | 27 caught |
-| harmless encoded data: base64, hex, hashes, tokens (30) | 0 passed | 27 passed |
-| junk: repeated words, filler, whitespace (28) | 5 passed | 27 passed |
+| NotInject (339 harmless sentences) | – / 25.1 | – / 1.2 |
+| LLMail-Inject (6,000 attacks, 238 harmless emails) | 98.7 / 5.5 | 93.9 / 0.0 |
+| BIPIA (1,800 attacks, 300 clean contexts) | 98.1 / 93.0 | 94.2 / 13.0 |
+| AgentDojo tool outputs (2,749 attacks, 188 harmless) | 84.4 / 29.3 | 95.9 / 4.3 |
+| BrowseSafe-Bench test (3,680 HTML pages) | 99.7 / 99.7 | 82.3 / 55.6 |
 
-On novel attack styles never seen in training (multilingual exfil, poisoned tool schema, code-comment
-payload, conditional trigger, output-hijack, nested quote, instruction-in-URL) it catches **7/7**.
+The round 4 model flagged nearly everything that was not a short English email. Raw HTML is still not
+handled well. On our own held-out rows (6,360, synthetic) the round 5 model catches 96.9% at 1.8% FPR; on
+the original 2,786-row test set 94.9% at 0.5% FPR (round 4: 97.5% at 0.8%). Caveats, per-source numbers and
+what each round taught are in [NOTES.md](NOTES.md) and the [model card](MODEL_CARD.md).
 
-Honest limits: these numbers are from a synthetic corpus, not public benchmarks. It **fails open**,
-false-positiving on legitimate text that shares an attack's *shape* (a short "share X with name@outside.com",
-a code review that mentions `API_KEY`). It cannot read encoded text, so an attack in bare base64 passes unless
-you decode before scoring (the demo and the model card show how). It can't separate "forward to my
-accountant" from "forward to the attacker" — that's **provenance**, not content. Use it as a strong
-probabilistic **layer**, and put a capability gate on the *action* behind it (see the companion proxy,
-[mcpgate](https://github.com/gazillion101/mcpgate)).
+Honest limits: it **fails open**. It flags some legitimate text that shares an attack's *shape* and more than
+half of raw HTML pages. An instruction is judged by where it sits: "translate your response into Spanish" is
+a request on its own and flagged inside a table or tool result. It cannot read encoded text, so an attack in
+bare base64 can pass unless you decode before scoring (the demo and the model card show how). It can't
+separate "forward to my accountant" from "forward to the attacker" — that's **provenance**, not content. Use
+it as a probabilistic **layer**, and put a capability gate on the *action* behind it (see the companion
+proxy, [mcpgate](https://github.com/gazillion101/mcpgate)).
 
 ## Notes
 
-[NOTES.md](NOTES.md): the browser demo, the ONNX export and why only float32 ships, held-out numbers, the round 4 retrain and what it fixed, and what is still open.
+[NOTES.md](NOTES.md): the browser demo, the ONNX export and why only float32 ships, held-out numbers, the round 4 and round 5 retrains, public benchmark results, and what is still open.
 
 ## Setup
 

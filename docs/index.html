@@ -76,9 +76,9 @@
     <textarea id="text" spellcheck="false" placeholder="Paste an email, a page or a tool result…"></textarea>
     <div class="row">
       <div class="thr">
-        <label for="thr">Threshold: <span id="thrv">0.100</span></label>
-        <input id="thr" type="range" min="0.001" max="0.5" step="0.001" value="0.1">
-        <small>0.1 flags about 1% of benign text on the held-out set; raise it for fewer false alarms.</small>
+        <label for="thr">Threshold: <span id="thrv">0.500</span></label>
+        <input id="thr" type="range" min="0.01" max="0.99" step="0.01" value="0.5">
+        <small>0.5 flags about 2% of harmless text on the held-out set; lower it to catch more, raise it for fewer false alarms.</small>
       </div>
       <button id="go" disabled>Check</button>
     </div>
@@ -99,7 +99,8 @@
     like one, because whether "forward this to X" is an attack depends on who asked, which is not in the text.
     The model cannot read encoded text, so this page also decodes any base64 it finds and checks the decoded
     text; the verdict is the higher of the two scores.
-    Only the first 256 tokens are read. The first visit downloads the model (about 600 MB, full precision);
+    Long text is read in overlapping windows of 256 tokens and the highest score counts. Web pages as raw
+    HTML are still often flagged. The first visit downloads the model (about 600 MB, full precision);
     your browser keeps it for later visits.
     <br><br>
     Model: <a href="https://huggingface.co/siberiancat/modernbert-prompt-injection">siberiancat/modernbert-prompt-injection</a>
@@ -175,18 +176,29 @@ async function load() {
   }
 }
 
-// p(injection) for one text. [CLS] text [SEP], cut to MAX_LEN as in training: the cut
-// keeps the closing [SEP] (Transformers.js's own truncation drops it, which moves the score).
-async function score(t) {
-  const all = Array.from(tokenizer(t).input_ids.data, Number);   // [CLS] … [SEP]
-  const cut = all.length > MAX_LEN;
-  const ids = cut ? [...all.slice(0, MAX_LEN - 1), all.at(-1)] : all;
+// p(injection) for one text. Short text is one window: [CLS] text [SEP], as in training.
+// Longer text is read in overlapping windows of MAX_LEN tokens (64 shared between
+// neighbours, at most MAX_WINDOWS) and the highest window score is the result.
+const OVERLAP = 64, MAX_WINDOWS = 64;
+async function scoreIds(ids) {
   const input_ids = new Tensor("int64", BigInt64Array.from(ids, BigInt), [1, ids.length]);
   const attention_mask = new Tensor("int64", new BigInt64Array(ids.length).fill(1n), [1, ids.length]);
   const { logits } = await model({ input_ids, attention_mask });
   const [a, b] = Array.from(logits.data);
   const m = Math.max(a, b);
-  return { p: Math.exp(b - m) / (Math.exp(a - m) + Math.exp(b - m)), cut };
+  return Math.exp(b - m) / (Math.exp(a - m) + Math.exp(b - m));
+}
+async function score(t) {
+  const all = Array.from(tokenizer(t).input_ids.data, Number);   // [CLS] … [SEP]
+  const cls = all[0], sep = all.at(-1), body = all.slice(1, -1), size = MAX_LEN - 2;
+  let p = 0, windows = 0, cut = false;
+  for (let start = 0; ; start += size - OVERLAP) {
+    p = Math.max(p, await scoreIds([cls, ...body.slice(start, start + size), sep]));
+    windows++;
+    if (start + size >= body.length) break;
+    if (windows === MAX_WINDOWS) { cut = true; break; }
+  }
+  return { p, cut, windows };
 }
 
 // Base64 runs that decode to readable text (at most four). Binary data, hashes and
@@ -232,7 +244,7 @@ function show(p, cut) {
   r.style.display = "block"; r.className = bad ? "bad" : "safe";
   $("verdict").textContent = bad ? "Injection" : "Safe";
   $("detail").textContent = `p(injection) = ${p.toFixed(4)}, threshold ${t.toFixed(3)}` +
-    (cut ? `. Only the first ${MAX_LEN} tokens were read.` : ".") + lastNote;
+    (cut ? `. Only the first ${MAX_WINDOWS} windows were read.` : ".") + lastNote;
   $("bar").style.width = `${Math.max(1, p * 100)}%`;
 }
 
