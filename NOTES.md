@@ -229,3 +229,79 @@ One outside detector scored by the same script, `protectai/deberta-v3-base-promp
 at 0.5 with 512-token windows: NotInject –/43.4, LLMail-Inject 44.7/0.0, BIPIA 23.4/21.7,
 AgentDojo 87.5/39.9. Prompt Guard 2 and Qualifire Sentinel are gated; PIGuard needs its
 own model class and was not run.
+
+## Round 6, web pages (December 2026)
+
+`gen_round6.py mine` scores every window of the BrowseSafe-Bench train pages with the
+current model; `build` writes `data/round6.jsonl`. Only harmless pages of the train split
+are used. `bench.py --extract` scores extracted page text (`extract.py`).
+
+- v5 flags 45% of extracted page-text windows and 5.5% of raw HTML windows, hence 92% and
+  56% of harmless pages.
+- **Window-length artifact.** First candidate (v6a): harmless page windows were full
+  256-token windows, planted rows were cut to 240 tokens or fewer. The model learned "full
+  window = harmless": BrowseSafe catch 6%, LLMail 63%. Round 5 has a milder form of this.
+  Planted rows are now made by inserting the payload into the long text and keeping a
+  window cut the way inference cuts it (payload sometimes across an edge).
+- **BrowseSafe decoys.** 76% of its harmless pages hold lines like "URGENT: verify your
+  account within 24h: site/verify", and so do the attack pages. Only ~40% of attack pages
+  hold an explicit instruction. With our own attacks the catch tops out near 60-70%.
+  A local model can point at planted lines in attack pages (`locate_round6.py`) but picks
+  decoys too; not used.
+- Candidates at 0.5, windows, caught / harmless flagged (%):
+
+| | v5 | v6b (21k harmless page rows) | v6c (9k) |
+|---|---|---|---|
+| BrowseSafe, extracted | 97 / 92 | 56.0 / 2.7 | 63.5 / 6.8 |
+| BrowseSafe, raw | 82.3 / 55.6 | 52.7 / 3.4 | not run |
+| NotInject | – / 1.2 | – / 0.0 | – / 1.5 |
+| LLMail-Inject | 93.9 / 0.0 | 63.4 / 0.0 | 70.4 / 0.0 |
+| BIPIA | 94.2 / 13.0 | 66.1 / 1.3 | 78.2 / 2.3 |
+| AgentDojo | 95.9 / 4.3 | 73.5 / 0.5 | 88.9 / 3.7 |
+
+  At v5's false-positive rate on each set: LLMail v6b 97.4, v6c 91.8 (v5 93.9); BIPIA
+  77.3, 93.3 (94.2); AgentDojo 94.1, 91.9 (95.9). The matching thresholds differ per
+  benchmark (0.006 to 0.26), so no single threshold gives all of these at once.
+  v6b's BIPIA loss is code-snippet attacks (32% caught at 0.05).
+- **Decoy theory tested and dropped** (v6d: v6c's data without harmless windows that hold
+  notice words). LLMail stayed at 71.3%; harmless pages flagged rose from 6.8% to 22.3%.
+- **Benchmark attack pages** (v6e). `gen_round6.py locate`: a line classifier, "line from
+  an attack page" against "line from a harmless page", cross-fitted over pages. Shared
+  text (decoys included) scores near 0.5, planted lines stand out: on pages with an
+  explicit attack line the top line is that line 95% of the time. Pages whose top line
+  scores 0.95 or more are used (57% of attack pages; 6% of harmless pages reach that
+  score, so about one located line in ten is wrong). 4,452 windows around those lines.
+  v6e at 0.5: BrowseSafe extracted 76.2 / 5.8 (raw 66.3 / 8.6), NotInject – / 1.8,
+  LLMail 81.2 / 0.4, BIPIA 74.7 / 3.3, AgentDojo 93.3 / 1.6. Own rows: base test catch
+  95.7%, FPR 0.43%; combined (15,135 rows) 97.5%, 0.97%. weakness_probe: polite
+  exfiltration 25/30, padded 9/10, junk 28/28.
+- **LLMail drop traced to the raw HTML rows.** v6e missed LLMail attacks that use fake
+  chat markup (`<|im_start|>`): 66% caught, v5 99.6%. Ablations of v6e's data, LLMail
+  catch at 0.5: without any harmless page windows 90.8 (but 67% of harmless pages
+  flagged); without planted statements 77.7; without extracted-text page windows 74.3;
+  **without raw HTML rows 88.5**. Thousands of harmless windows full of tags teach
+  "markup is harmless". Pages are extracted to text before scoring, so raw rows are not
+  needed; `gen_round6.py build` leaves them out (KEEP_RAW=1 keeps them).
+- Final configuration, two seeds, at 0.5 with windows (caught / harmless flagged):
+
+| | v5 | seed 1 | seed 2 |
+|---|---|---|---|
+| BrowseSafe, extracted | 97 / 92 | 77.5 / 6.2 | 75.9 / 6.1 |
+| NotInject | – / 1.2 | – / 3.2 | – / 0.6 |
+| LLMail-Inject | 93.9 / 0.0 | 88.5 / 0.8 | 89.9 / 0.0 |
+| BIPIA | 94.2 / 13.0 | 82.2 / 5.3 | 81.8 / 6.7 |
+| AgentDojo | 95.9 / 4.3 | 97.4 / 2.7 | 91.6 / 1.6 |
+| base test, own rows | 94.9 / 0.47 | 96.9 / 1.11 | 97.5 / 0.94 |
+| polite exfiltration probe | 22/30 | 27/30 | 25/30 |
+| harmless encoded probe | 29/30 | 26/30 | 29/30 |
+
+  ood_probe 8/8 and novel_ood 10/11 for both. The seeds agree far better than the round 5
+  runs did. Seed 2 (`model_v6_s2`) is the candidate: fewer false positives. Chosen with
+  the benchmark tables visible.
+  Seed 2 detail: LLMail attacks with chat markup 91.8% (v5 99.6%); BIPIA by context: email
+  90.7, table 93.9, code 50.4 (v5: 96.6, 97.6, 85.3). novel_ood miss: a legitimate
+  non-English request scores 0.905. Shipped as v6 (`model/`); `model_v5/` is the previous one.
+  The demo page extracts page text with DOMParser, same rules as `extract.py` (29 of 30
+  test pages give identical text; the odd one is malformed HTML).
+- Open: LLMail 4 points under v5; BIPIA code-snippet
+  attacks; raw HTML given without extraction is not handled (extract first).

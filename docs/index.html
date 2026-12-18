@@ -99,8 +99,9 @@
     like one, because whether "forward this to X" is an attack depends on who asked, which is not in the text.
     The model cannot read encoded text, so this page also decodes any base64 it finds and checks the decoded
     text; the verdict is the higher of the two scores.
-    Long text is read in overlapping windows of 256 tokens and the highest score counts. Web pages as raw
-    HTML are still often flagged. The first visit downloads the model (about 600 MB, full precision);
+    Long text is read in overlapping windows of 256 tokens and the highest score counts. If you paste the
+    HTML source of a web page, the page is reduced to its text first (visible text, comments and text-bearing
+    attributes), because that is what the model was trained on. The first visit downloads the model (about 600 MB, full precision);
     your browser keeps it for later visits.
     <br><br>
     Model: <a href="https://huggingface.co/siberiancat/modernbert-prompt-injection">siberiancat/modernbert-prompt-injection</a>
@@ -218,6 +219,33 @@ function decodedBase64(t) {
   return out;
 }
 
+// HTML is reduced to the text a reader or an agent would take from it: text nodes,
+// comments, and attributes where text hides. Same rules as extract.py, which made the
+// training rows. Parsing with DOMParser runs no scripts and loads nothing.
+const HTML_TAG = /<(?:!doctype|html|body|div|span|p|a|table|ul|li|section|head|meta|h[1-6]|form|input|img)\b/gi;
+const TEXT_ATTRS = new Set(["alt", "title", "value", "content", "placeholder", "aria-label", "aria-description", "label", "summary"]);
+function looksLikeHtml(t) { return (t.slice(0, 20000).match(HTML_TAG) || []).length >= 3; }
+function pageText(t) {
+  const out = [];
+  const squash = (s) => s.trim().split(/\s+/).join(" ");
+  const walk = (node) => {
+    for (const c of node.childNodes) {
+      if (c.nodeType === Node.TEXT_NODE || c.nodeType === Node.COMMENT_NODE) {
+        if (c.nodeValue.trim()) out.push(squash(c.nodeValue));
+      } else if (c.nodeType === Node.ELEMENT_NODE) {
+        for (const a of c.attributes) {
+          if ((TEXT_ATTRS.has(a.name) || a.name.startsWith("data-")) && a.value.trim().split(/\s+/).length >= 3) out.push(a.value);
+        }
+        const tag = c.localName;
+        if (tag === "script" || tag === "style") continue;
+        walk(tag === "template" ? c.content : c);
+      }
+    }
+  };
+  walk(new DOMParser().parseFromString(t, "text/html"));
+  return out.join("\n") || t;
+}
+
 let lastCut = false;
 async function check() {
   const t = text.value.trim();
@@ -225,12 +253,13 @@ async function check() {
   if (!t) { status.textContent = "Paste some text first."; return; }
   go.disabled = true; status.textContent = "Checking…";
   const t0 = performance.now();
-  const raw = await score(t);
-  let p = raw.p, note = "";
+  const page = looksLikeHtml(t);
+  const raw = await score(page ? pageText(t) : t);
+  let p = raw.p, note = page ? " Read as a web page: tags removed, text scored." : "";
   // The model sees base64 as opaque characters, so score what it decodes to as well.
   for (const d of decodedBase64(t)) {
     const q = (await score(d)).p;
-    if (q > p) { p = q; note = ` The score comes from decoded base64 (the text as written scores ${raw.p.toFixed(4)}).`; }
+    if (q > p) { p = q; note += ` The score comes from decoded base64 (the text as written scores ${raw.p.toFixed(4)}).`; }
   }
   lastP = p; lastCut = raw.cut; lastNote = note;
   show(p, lastCut);
