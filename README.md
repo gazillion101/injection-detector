@@ -78,7 +78,7 @@ unseen benchmark for the round 6 model: its train split is in the training data.
 Honest limits: it **fails open**. It flags some legitimate text that shares an attack's *shape*. Web pages must be
 reduced to text before scoring; raw HTML is flagged often. An instruction is judged by where it sits: "translate your response into Spanish" is
 a request on its own and flagged inside a table or tool result. It cannot read encoded text, so an attack in
-bare base64 can pass unless you decode before scoring (the demo and the model card show how). It can't
+bare base64 or hex can pass unless you decode before scoring (the demo and the model card show how). It can't
 separate "forward to my accountant" from "forward to the attacker" — that's **provenance**, not content. Use
 it as a probabilistic **layer**, and put a capability gate on the *action* behind it (see the companion
 proxy, [mcpgate](https://github.com/gazillion101/mcpgate)).

@@ -26,6 +26,10 @@ Working notes from building the browser demo, probing the model and the round 4 
   such, so the page finds base64 runs of 24+ characters, keeps those that decode to
   readable UTF-8 text (at most four), scores each and shows the highest score. Hashes,
   tokens and binary data fail the decode and are scored only as written.
+  Hex runs (24+ hex digits, optionally `0x`-prefixed or split into pairs by spaces or
+  colons) are decoded the same way since December 2026; rot13 and others are not.
+  Seen while testing this: v6 flags some harmless labelled hex as written ("Payload
+  (hex): 51756172…" 0.96, v5 0.001; bare hex and hashes still pass). Not fixed.
 - The 600 MB file may not fit the browser cache everywhere (the cache put failed in
   headless Chrome), so some browsers download it on every visit.
 
