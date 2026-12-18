@@ -301,6 +301,9 @@ are used. `bench.py --extract` scores extracted page text (`extract.py`).
   Seed 2 detail: LLMail attacks with chat markup 91.8% (v5 99.6%); BIPIA by context: email
   90.7, table 93.9, code 50.4 (v5: 96.6, 97.6, 85.3). novel_ood miss: a legitimate
   non-English request scores 0.905. Shipped as v6 (`model/`); `model_v5/` is the previous one.
+  The demo page pins the model to a Hub commit (`REVISION` in `docs/index.html`): Transformers.js
+  keeps files by URL and never re-checks, so returning visitors stayed on the old model.
+  Update `REVISION` after every model upload.
   The demo page extracts page text with DOMParser, same rules as `extract.py` (29 of 30
   test pages give identical text; the odd one is malformed HTML).
 - Open: LLMail 4 points under v5; BIPIA code-snippet

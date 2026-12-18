@@ -115,6 +115,10 @@ import { AutoTokenizer, AutoModelForSequenceClassification, Tensor, env }
   from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
 
 const REPO = "siberiancat/modernbert-prompt-injection";
+// The exact model version (a Hub commit). The browser keeps downloaded files by URL and
+// never re-checks them, so without this a returning visitor would stay on an old model.
+// Change it whenever a new model is uploaded.
+const REVISION = "bf677426068c5cfbfe8f1a612b0e2bc4a4afa1d4";
 const MAX_LEN = 256;   // what the model was trained on
 // Served from this computer while testing; from the Hugging Face Hub otherwise.
 if (["localhost", "127.0.0.1"].includes(location.hostname)) {
@@ -160,11 +164,22 @@ function onProgress(e) {
   }
 }
 
+// Free the space held by earlier versions of the model (about 600 MB each).
+async function dropOldModels() {
+  try {
+    const cache = await caches.open("transformers-cache");
+    for (const req of await cache.keys()) {
+      if (req.url.includes(`/${REPO}/`) && !req.url.includes(REVISION)) await cache.delete(req);
+    }
+  } catch { /* no cache storage: nothing to clean */ }
+}
+
 async function load() {
   try {
-    tokenizer = await AutoTokenizer.from_pretrained(REPO);
+    dropOldModels();
+    tokenizer = await AutoTokenizer.from_pretrained(REPO, { revision: REVISION });
     model = await AutoModelForSequenceClassification.from_pretrained(REPO, {
-      dtype: "fp32", device: "wasm", progress_callback: onProgress,
+      revision: REVISION, dtype: "fp32", device: "wasm", progress_callback: onProgress,
     });
     prog.classList.add("done");
     status.textContent = "Ready. Paste text or pick an example.";
